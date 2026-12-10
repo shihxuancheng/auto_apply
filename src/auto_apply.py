@@ -27,13 +27,13 @@ async def wait_and_find_element(page: Page, selector: str, timeout: int = WAIT_T
 
 async def wait_and_click_button(page: Page, selector: str, timeout: int = WAIT_TIMEOUT):
     """等待並點擊一個按鈕"""
-    button = await page.wait_for_selector(selector, state='visible', timeout=timeout)
+    button = await page.wait_for_selector(selector, state="visible", timeout=timeout)
     await button.click()
 
 
 def _init_log() -> logging.Logger:
     # 設定日誌格式
-    formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
+    formatter = logging.Formatter("%(asctime)s - %(levelname)s - %(message)s")
 
     # 建立 logger
     logger = logging.getLogger(__name__)
@@ -132,9 +132,11 @@ async def _do_apply_leave(page: Page, base_url: str, submit_button_id: str, appl
     except PlaywrightTimeoutError as e:
         _logger.error(f"等待超時: {e}")
         _logger.error(traceback.format_exc())
+        raise
     except Exception as e:
         _logger.error(f"提交表單錯誤: {e}")
         _logger.error(traceback.format_exc())
+        raise
 
 
 def _valid_date(s: str) -> datetime | None:
@@ -152,7 +154,7 @@ def _get_ntp_time(ntp_server: str = None) -> datetime:
     """
     try:
         client = ntplib.NTPClient()
-        ntp_server_addr = ntp_server or 'pool.ntp.org'
+        ntp_server_addr = ntp_server or "pool.ntp.org"
         response = client.request(ntp_server_addr)
         return datetime.fromtimestamp(response.tx_time)
     except Exception as e:
@@ -161,27 +163,36 @@ def _get_ntp_time(ntp_server: str = None) -> datetime:
         return datetime.now()
 
 
-async def scheduled_job(job_done_event: asyncio.Event, page: Page, target_url: str, submit_button_id: str,
-                        apply_data: dict):
+async def scheduled_job(
+    job_done_event: asyncio.Event,
+    page: Page,
+    target_url: str,
+    submit_button_id: str,
+    apply_data: dict,
+    error_container: list | None = None,
+):
     """由排程器呼叫的作業，僅執行提交動作。"""
     try:
         await _do_apply_leave(page, target_url, submit_button_id, apply_data)
     except Exception as e:
         _logger.error(f"排程工作期間發生錯誤: {e}")
         _logger.error(traceback.format_exc())
+        if error_container is not None:
+            error_container.append(e)
     finally:
         job_done_event.set()
 
 
-async def setup_scheduled_run(page: Page, target_url: str, execute_date: datetime, default_config: dict,
-                              apply_data: dict) -> None:
+async def setup_scheduled_run(
+    page: Page, target_url: str, execute_date: datetime, default_config: dict, apply_data: dict
+) -> None:
     """
     設定 APScheduler 在指定的 NTP 時間執行任務。
     """
-    pre_launch_time = float(default_config.get('prelaunch_time', 0.1))
+    pre_launch_time = float(default_config.get("prelaunch_time", 0.1))
 
     # 取得目前 NTP 時間
-    current_ntp_time = _get_ntp_time(default_config.get('ntp_server'))
+    current_ntp_time = _get_ntp_time(default_config.get("ntp_server"))
     _logger.info(f"目標執行時間: {execute_date}")
     _logger.info(f"目前 NTP 時間: {current_ntp_time}")
 
@@ -196,25 +207,26 @@ async def setup_scheduled_run(page: Page, target_url: str, execute_date: datetim
     _logger.info(f"時間差異 (NTP - 本地): {ntp_local_diff:.3f} 秒")
 
     # 考慮差異調整執行時間
-    adjusted_execute_date = execute_date - timedelta(seconds=ntp_local_diff) - timedelta(
-        seconds=pre_launch_time)
+    adjusted_execute_date = execute_date - timedelta(seconds=ntp_local_diff) - timedelta(seconds=pre_launch_time)
 
     job_done_event = asyncio.Event()
     scheduler = AsyncIOScheduler()
+    error_container = []
     scheduler.add_job(
         scheduled_job,
         trigger=DateTrigger(run_date=adjusted_execute_date),
-        id='apply_leave_job',
-        args=[job_done_event, page, target_url, default_config["submit_button_id"], apply_data]
+        id="apply_leave_job",
+        args=[job_done_event, page, target_url, default_config["submit_button_id"], apply_data, error_container],
     )
 
     scheduler.start()
-    _logger.info(
-        f"任務已排程，預先啟動: {pre_launch_time} 秒，將於 {adjusted_execute_date} 執行。等待任務完成...")
+    _logger.info(f"任務已排程，預先啟動: {pre_launch_time} 秒，將於 {adjusted_execute_date} 執行。等待任務完成...")
 
     try:
         await job_done_event.wait()
         _logger.info("排程任務已執行完畢。")
+        if error_container:
+            raise error_container[0]
     except (KeyboardInterrupt, SystemExit):
         _logger.info("收到中斷訊號，取消任務排程。")
     finally:
@@ -255,7 +267,7 @@ async def async_main(dry_run: bool, config: str | None, execute_date: datetime |
     browser_options = {}
     browser_args = list()
     if "browser_options" in default_config:
-        browser_options['headless'] = False
+        browser_options["headless"] = False
         for option in default_config["browser_options"].split(","):
             option = option.strip()
             if option == "--headless":
@@ -290,6 +302,7 @@ async def async_main(dry_run: bool, config: str | None, execute_date: datetime |
         except Exception as e:
             _logger.error(f"執行期間發生錯誤: {e}")
             _logger.error(traceback.format_exc())
+            sys.exit(1)
         finally:
             _logger.info("所有任務完成，關閉瀏覽器。")
             await browser.close()
@@ -332,5 +345,5 @@ def cli_main():
     app()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     cli_main()
