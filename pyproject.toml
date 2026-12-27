@@ -18,20 +18,48 @@ dependencies = [
     "ntplib==0.4.0",
     "apscheduler==3.11.0",
     "typer>=0.12.0",
+    "tzdata>=2024.1",
 ]
+
+[project.optional-dependencies]
+web = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "jinja2>=3.1.4",
+    "python-multipart>=0.0.18",
+    "google-cloud-firestore>=2.19.0",
+    "google-cloud-tasks>=2.17.0",
+]
+worker = [
+    "google-cloud-firestore>=2.19.0",
+    "google-cloud-secret-manager>=2.21.0",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=9.0.3",
     "pytest-asyncio>=1.4.0",
     "pytest-mock>=3.15.1",
     "ruff>=0.3.0",
+    "httpx2>=2.0.0",
 ]
 
 [project.scripts]
 auto-apply = "auto_apply:cli_main"
+auto-apply-web = "cloud.web:web_main"
+auto-apply-worker = "cloud.worker:worker_main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+py-modules = ["auto_apply"]
+include-package-data = true
 
 [tool.setuptools.packages.find]
 where = ["src"]
+include = ["cloud*"]
+
+[tool.setuptools.package-data]
+cloud = ["templates/*.html"]
 
 [tool.pytest.ini_options]
 markers = [

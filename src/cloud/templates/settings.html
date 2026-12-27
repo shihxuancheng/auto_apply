@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% block title %}預設設定 - Auto Apply{% endblock %}
+{% block content %}
+  {% if message %}
+    <div class="alert alert-success">{{ message }}</div>
+  {% endif %}
+  {% if error %}
+    <div class="alert alert-error">{{ error }}</div>
+  {% endif %}
+
+  <div class="card">
+    <h2>快速初始化選項</h2>
+    <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+      <form method="post" action="/settings/load-v02" style="margin:0;">
+        <button type="submit" class="btn btn-secondary" onclick="return confirm('將覆寫目前的欄位結構為 v02 正式表單範本（保留通知信箱），確定嗎？')">
+          一鍵載入 v02 正式表單範本
+        </button>
+      </form>
+    </div>
+
+    <details>
+      <summary>或貼上原有 config.ini 內容匯入</summary>
+      <form method="post" action="/settings/import-ini">
+        <div class="field-group">
+          <label for="ini_text">config.ini 內容（需含 [default] 與 [apply_data]）</label>
+          <textarea id="ini_text" name="ini_text" rows="8" placeholder="[default]&#10;base_url=https://docs.google.com/forms/d/e/...&#10;&#10;[apply_data]&#10;entry.497400789=姓名"></textarea>
+        </div>
+        <button type="submit" class="btn btn-secondary">解析並匯入設定</button>
+      </form>
+    </details>
+  </div>
+
+  <div class="card">
+    <h2>表單與全域預設設定</h2>
+    <form method="post" action="/settings" id="settings-form">
+      <div class="field-group">
+        <label for="base_url">Google 表單基礎網址 (base_url)</label>
+        <input type="text" id="base_url" name="base_url" value="{{ settings.base_url }}" required>
+        <div class="hint">可貼上 /edit 或 /viewform 網址，儲存時會自動正規化。</div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field-group">
+          <label for="submit_form_id">表單容器 ID (submit_form_id)</label>
+          <input type="text" id="submit_form_id" name="submit_form_id" value="{{ settings.submit_form_id }}" required>
+        </div>
+        <div class="field-group">
+          <label for="submit_button_id">送出按鈕 Selector (submit_button_id)</label>
+          <input type="text" id="submit_button_id" name="submit_button_id" value="{{ settings.submit_button_id }}" required>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field-group">
+          <label for="prelaunch_time">提前點擊偏移秒數 (prelaunch_time)</label>
+          <input type="number" step="0.05" id="prelaunch_time" name="prelaunch_time" value="{{ settings.prelaunch_time }}" required>
+        </div>
+        <div class="field-group">
+          <label for="ntp_server">對時基準 (ntp_server)</label>
+          <input type="text" id="ntp_server" name="ntp_server" value="{{ settings.ntp_server }}">
+          <div class="hint">建議使用 local（GCP 主機時鐘）或 time.google.com。</div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field-group">
+          <label for="browser_options">瀏覽器參數 (browser_options)</label>
+          <input type="text" id="browser_options" name="browser_options" value="{{ settings.browser_options }}">
+        </div>
+        <div class="field-group">
+          <label for="notify_email">執行結果通知信箱 (notify_email)</label>
+          <input type="email" id="notify_email" name="notify_email" value="{{ settings.notify_email }}" placeholder="you@gmail.com">
+        </div>
+      </div>
+
+      <h3 style="margin-top:16px;">個人請假欄位定義與預設值</h3>
+      <div id="fields-container">
+        {% for f in settings.fields %}
+          {% set idx = loop.index0 %}
+          <div class="job-item field-row">
+            <input type="hidden" name="row_index" value="{{ idx }}">
+            <div class="grid-2">
+              <div class="field-group">
+                <label>顯示名稱</label>
+                <input type="text" name="field_label_{{ idx }}" value="{{ f.label }}" required>
+              </div>
+              <div class="field-group">
+                <label>Entry ID（如 entry.1181820941）</label>
+                <input type="text" name="field_key_{{ idx }}" value="{{ f.key }}" required>
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="field-group">
+                <label>欄位型別</label>
+                <select name="field_type_{{ idx }}">
+                  {% for t in valid_field_types %}
+                    <option value="{{ t }}" {% if f.field_type == t %}selected{% endif %}>{{ t }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="field-group">
+                <label>預設值</label>
+                {% if f.field_type == "password" %}
+                  <input type="password" name="field_default_{{ idx }}" value="" placeholder="{% if f.default_value %}已設定密碼，留空維持原密碼{% else %}請輸入預設密碼{% endif %}">
+                {% else %}
+                  <input type="text" name="field_default_{{ idx }}" value="{{ f.default_value }}">
+                {% endif %}
+              </div>
+            </div>
+            <div class="field-group">
+              <label>選項清單（僅 select 型別適用，每行一個選項）</label>
+              <textarea name="field_options_{{ idx }}" rows="2">{{ f.options | join('\n') }}</textarea>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <label style="display:flex; align-items:center; gap:6px; margin:0; font-weight:500;">
+                <input type="checkbox" name="field_required_{{ idx }}" value="1" {% if f.required %}checked{% endif %}>
+                必填欄位
+              </label>
+              <button type="button" class="btn btn-danger" onclick="this.closest('.field-row').remove()">刪除此欄</button>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+
+      <div style="margin:12px 0;">
+        <button type="button" class="btn btn-secondary" onclick="addFieldRow()">＋ 新增自訂欄位</button>
+      </div>
+
+      <button type="submit" class="btn btn-primary">儲存全部設定</button>
+    </form>
+  </div>
+
+  <script>
+    let nextIdx = {{ settings.fields|length }};
+    function addFieldRow() {
+      const idx = nextIdx++;
+      const container = document.getElementById("fields-container");
+      const div = document.createElement("div");
+      div.className = "job-item field-row";
+      div.innerHTML = `
+        <input type="hidden" name="row_index" value="${idx}">
+        <div class="grid-2">
+          <div class="field-group">
+            <label>顯示名稱</label>
+            <input type="text" name="field_label_${idx}" value="" required>
+          </div>
+          <div class="field-group">
+            <label>Entry ID（如 entry.123456）</label>
+            <input type="text" name="field_key_${idx}" value="" required>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field-group">
+            <label>欄位型別</label>
+            <select name="field_type_${idx}">
+              <option value="text">text</option>
+              <option value="textarea">textarea</option>
+              <option value="select">select</option>
+              <option value="date_group">date_group</option>
+              <option value="password">password</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label>預設值</label>
+            <input type="text" name="field_default_${idx}" value="">
+          </div>
+        </div>
+        <div class="field-group">
+          <label>選項清單（僅 select 型別適用，每行一個選項）</label>
+          <textarea name="field_options_${idx}" rows="2"></textarea>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <label style="display:flex; align-items:center; gap:6px; margin:0; font-weight:500;">
+            <input type="checkbox" name="field_required_${idx}" value="1">
+            必填欄位
+          </label>
+          <button type="button" class="btn btn-danger" onclick="this.closest('.field-row').remove()">刪除此欄</button>
+        </div>
+      `;
+      container.appendChild(div);
+    }
+  </script>
+{% endblock %}
