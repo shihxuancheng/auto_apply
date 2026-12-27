@@ -304,3 +304,18 @@ gcloud run services add-iam-policy-binding "${WEB_SERVICE}" \
    - 信箱收到結果通知信，且密碼顯示為 `****`。
    - GCP Cloud Logging 記錄中無任何明文密碼。
 5. 驗證完成後，於 `/settings` 點擊 **「一鍵載入 v02 正式表單範本」**，填入正式個人資料與密碼即可正式啟用！
+
+---
+
+## 九、選配：綁定自訂網域（Cloudflare + Cloud Run Domain Mapping）
+
+若希望以自有子網域（例如 `auto-apply.example.com`）取代預設 `.run.app` 網址，且維持 **US\$0／月** 額外費用與現有 Direct IAP 驗證，可直接使用 Cloud Run 內建網域對應（支援 `asia-east1`，目前屬 Preview 階段，無 GA SLA；若需正式 GA／WAF／TLS 1.2+ 強制控制，則改用月費約 US\$18+ 之 External ALB）：
+
+1. **Google Search Console 網域驗證**：於 Cloud Run →「管理自訂網域」或 Search Console 驗證主網域所有權，在 Cloudflare 根網域新增對應 `TXT`（`google-site-verification=...`）紀錄並完成驗證（勿更動既有 `A` 紀錄）。
+2. **建立 Domain Mapping**：於 Cloud Run →「管理自訂網域」→「新增對應」，選擇 `auto-apply-web`（`asia-east1`）並輸入子網域（如 `auto-apply`）。建議採「一服務一子網域」模式（Cloud Run Domain Mapping 僅能綁定根路徑 `/`）。
+3. **Cloudflare 新增灰雲 CNAME**：新增 `CNAME` 紀錄指向 `ghs.googlehosted.com`（貼上時留意勿夾帶全形冒號或空白），**務必關閉 Proxy（維持灰雲 DNS Only）**；若網域有設 CAA 紀錄，須允許 `pki.goog` 與 `letsencrypt.org`。
+4. **等待憑證與驗證**：約 15 分鐘～24 小時完成 Google 代管 TLS 憑證核發後，以 `curl -I https://<your-subdomain>/` 應回傳 `HTTP/2 302` 並導向 Google IAP OAuth 登入頁（含 `x-goog-iap-generated-response: true`）。
+5. **注意事項與常見排錯**：
+   - 維持現有 Direct IAP 與 Custom OAuth `:handleRedirect` 設定不變（實測 Direct IAP 不會阻擋 Google 代管憑證核發），且應用程式碼無需修改。
+   - 建議保留預設 `.run.app` 網址啟用（受同一套 IAP 與 `ALLOWED_EMAILS` 保護），避免日後調整網域對應受 GCP 已知限制影響。
+   - **憑證久候不核發排錯**：若剛建立對應時 DNS 紀錄尚未設好或輸入有誤，可能觸發 Google 憑證佈建退避重試，使 Console 長時間停在 `Waiting for certificate provisioning. You must configure your DNS records for certificate issuance to begin.`。確認公開 DNS 的 `CNAME` 已正確解析至 `ghs.googlehosted.com.` 後，**維持 Cloudflare DNS 不動**，於 GCP Console 刪除該筆 Domain Mapping 並立刻重新建立，即可重置核發排程（通常 10～15 分鐘內生效）。
